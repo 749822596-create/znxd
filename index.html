@@ -1,0 +1,873 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<title>待处理订单</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; padding: 0; }
+  body {
+    font-family: "PingFang SC", "Microsoft YaHei", "Hiragino Sans GB", "Helvetica Neue", Arial, sans-serif;
+    background: #f5f7fa;
+    color: #334155;
+    font-size: 14px;
+    display: flex;
+    overflow: hidden;
+  }
+
+  /* 美化滚动条 */
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-thumb { background: #d6dde6; border-radius: 4px; }
+  ::-webkit-scrollbar-thumb:hover { background: #b8c2cf; }
+  ::-webkit-scrollbar-track { background: transparent; }
+
+  /* 左侧导航 */
+  .sidebar {
+    width: 220px;
+    flex: 0 0 220px;
+    background: linear-gradient(180deg, #e3f2fd 0%, #ffffff 100%);
+    border-right: 1px solid #e0e6ed;
+    display: flex;
+    flex-direction: column;
+    padding: 20px 0 16px;
+    position: relative;
+  }
+  /* 侧边栏拖拽手柄 */
+  .sidebar-resizer {
+    position: absolute;
+    top: 0;
+    right: -3px;
+    width: 6px;
+    height: 100%;
+    cursor: col-resize;
+    z-index: 10;
+    background: transparent;
+    transition: background 0.15s;
+  }
+  .sidebar-resizer:hover,
+  .sidebar-resizer.active {
+    background: #2196f3;
+  }
+  .sidebar-title {
+    font-size: 18px;
+    font-weight: 700;
+    color: #1976d2;
+    padding: 0 20px 20px;
+    border-bottom: 1px solid #e0e6ed;
+    margin-bottom: 12px;
+  }
+  .menu { list-style: none; padding: 0; margin: 0; flex: 1; }
+  .menu-item {
+    display: block;
+    padding: 12px 20px;
+    color: #334155;
+    cursor: pointer;
+    user-select: none;
+    transition: background 0.15s;
+  }
+  .menu-item:hover { background: #e8f4fd; color: #1976d2; }
+  .menu-item.active { background: #2196f3; color: #fff; font-weight: 600; }
+  .menu-sub { padding-left: 40px; font-size: 13px; color: #64748b; }
+  .menu-sub.active { background: #e8f4fd; color: #1976d2; font-weight: 600; }
+  .sidebar-footer {
+    padding: 12px 20px;
+    border-top: 1px solid #e0e6ed;
+    color: #64748b;
+    cursor: pointer;
+  }
+  .sidebar-footer:hover { background: #e8f4fd; color: #1976d2; }
+
+  /* 主区域 */
+  .main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+
+  /* 顶部栏 */
+  .topbar {
+    height: 56px;
+    background: #ffffff;
+    border-bottom: 1px solid #e0e6ed;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 20px;
+    flex: 0 0 56px;
+  }
+  .page-title { font-size: 16px; font-weight: 600; color: #334155; }
+  .topbar-actions { display: flex; gap: 10px; }
+
+  /* 按钮 */
+  .btn {
+    height: 32px;
+    padding: 0 16px;
+    border-radius: 6px;
+    font-size: 13px;
+    border: 1px solid #e0e6ed;
+    background: #ffffff;
+    color: #334155;
+    cursor: pointer;
+    transition: all 0.15s;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+  }
+  .btn:hover { border-color: #2196f3; color: #1976d2; background: #e8f4fd; }
+  .btn-primary { background: #2196f3; color: #fff; border-color: #2196f3; }
+  .btn-primary:hover { background: #1e88e5; border-color: #1e88e5; color: #fff; }
+  .btn-danger:hover { border-color: #e57373; color: #d32f2f; background: #fdecea; }
+
+  /* 内容区 */
+  .content {
+    flex: 1;
+    padding: 16px;
+    overflow: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    min-height: 0;
+  }
+
+  /* top-row：默认垂直两行 = row-line（图片+订单信息）一行 + 商品信息一行 */
+  .top-row {
+    display: flex;
+    gap: 16px;
+    flex-wrap: wrap;
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+  /* 默认：row-line 水平：图片 + 订单信息并排 */
+  .top-row .row-line {
+    display: flex;
+    gap: 16px;
+    width: 100%;
+    min-height: 0;
+  }
+
+  /* ===== 放大态 =====
+     使用 CSS Grid：左列图片跨两行撑满高度 | 右上订单信息 | 右下商品信息
+     row-line 设 display:contents 使子元素直接参与 grid 布局 */
+  body.image-expanded .content {
+    flex-direction: column;
+    overflow: hidden;
+  }
+  body.image-expanded .top-row {
+    display: grid;
+    grid-template-columns: 1fr 2fr;
+    grid-template-rows: auto 1fr;
+    gap: 16px;
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+  }
+  /* row-line 消失为布局容器，子元素直接参与 top-row 的 grid */
+  body.image-expanded .top-row .row-line {
+    display: contents;
+  }
+  /* 图片卡片：左列，跨两行撑满高度 */
+  body.image-expanded .image-card {
+    grid-row: 1 / 3;
+    grid-column: 1;
+    min-height: 0;
+  }
+  /* 订单信息卡片：右列上方，高度按内容 */
+  body.image-expanded .order-card {
+    grid-row: 1;
+    grid-column: 2;
+  }
+  /* 商品信息卡片：右列下方，占剩余高度 */
+  body.image-expanded .product-card {
+    grid-row: 2;
+    grid-column: 2;
+    min-height: 0;
+  }
+
+  /* 卡片通用 */
+  .card {
+    background: #ffffff;
+    border: 1px solid #e0e6ed;
+    border-radius: 10px;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+  .card-header {
+    padding: 12px 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom: 1px solid #eef2f7;
+    background: #fafbfc;
+  }
+  .card-title { font-size: 14px; font-weight: 600; color: #334155; }
+  .card-body { padding: 12px 16px; flex: 1; min-height: 0; }
+
+  /* 图片卡片 */
+  .image-card {
+    flex: 0 0 40%;
+    min-height: 280px;
+    transition: flex 0.25s ease, min-height 0.25s ease, height 0.25s ease;
+  }
+  .image-card .card-body {
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    background: #fafbfc;
+  }
+  .image-card .image-wrap {
+    width: 100%;
+    flex: 1;
+    min-height: 220px;
+    background: #e8f4fd;
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+  }
+  body.image-expanded .image-card .image-wrap { background: #ffffff; min-height: 0; }
+  body.image-expanded .image-card .card-body { justify-content: flex-start; }
+  .image-card .image-wrap svg {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+  body.image-expanded .image-card .image-wrap svg {
+    width: 100%;
+    height: 100%;
+  }
+  .image-card .image-info {
+    font-size: 12px;
+    color: #64748b;
+  }
+  body.image-expanded .image-card .image-info { font-size: 13px; color: #1976d2; font-weight: 600; }
+  .expand-btn {
+    background: #ffffff;
+    border: 1px solid #e0e6ed;
+    color: #1976d2;
+    padding: 4px 10px;
+    border-radius: 6px;
+    font-size: 12px;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  .expand-btn:hover { background: #2196f3; color: #fff; border-color: #2196f3; }
+
+  /* 订单信息卡片 */
+  .order-card {
+    flex: 1;
+    min-width: 0;
+  }
+  .order-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px 20px;
+  }
+  .order-field { display: flex; flex-direction: column; gap: 4px; }
+  .order-label { font-size: 12px; color: #64748b; }
+  .order-value {
+    font-size: 14px;
+    color: #334155;
+    padding: 6px 10px;
+    border: 1px solid #e0e6ed;
+    border-radius: 6px;
+    background: #fafbfc;
+    font-weight: 500;
+  }
+
+  /* 商品信息卡片 */
+  .product-card {
+    flex: 1 1 100%;
+    min-height: 360px;
+    min-width: 0;
+    position: relative;
+    overflow: visible;
+  }
+  /* 商品信息高度拖拽手柄 - 底部 */
+  .product-resizer {
+    position: absolute;
+    bottom: -3px;
+    left: 0;
+    right: 0;
+    height: 6px;
+    cursor: row-resize;
+    z-index: 5;
+    background: transparent;
+    transition: background 0.15s;
+  }
+  .product-resizer:hover,
+  .product-resizer.active {
+    background: #2196f3;
+  }
+  .product-card .card-body { min-height: 0; padding: 0; overflow: hidden; }
+  .product-actions { display: flex; gap: 8px; }
+  .product-actions .btn { height: 28px; padding: 0 12px; font-size: 12px; }
+
+  .table-wrap {
+    overflow-x: auto;
+    overflow-y: auto;
+    padding: 0 16px 16px;
+    flex: 1;
+    min-height: 0;
+  }
+  table.products {
+    border-collapse: collapse;
+    table-layout: fixed;
+    width: 2800px;
+    font-size: 13px;
+  }
+  table.products thead th {
+    background: #eaf4fe;
+    color: #1976d2;
+    font-weight: 600;
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid #eef2f7;
+    white-space: nowrap;
+    position: sticky;
+    top: 0;
+  }
+  table.products tbody td {
+    padding: 10px 12px;
+    border-bottom: 1px solid #eef2f7;
+    color: #334155;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  table.products tbody tr:hover td { background: #f8fbff; }
+  table.products td.sticky-col,
+  table.products th.sticky-col {
+    position: sticky;
+    right: 0;
+    background: #fff;
+    box-shadow: -4px 0 6px -2px rgba(0,0,0,0.08);
+    z-index: 2;
+    width: 90px;
+    text-align: center;
+  }
+  table.products thead th.sticky-col { background: #eaf4fe; }
+  table.products tbody tr:hover td.sticky-col { background: #f8fbff; }
+
+  .chk { width: 16px; height: 16px; cursor: pointer; }
+  .col-index { width: 60px; }
+  .col-code  { width: 120px; }
+  .col-spec  { width: 220px; }
+  .col-num   { width: 100px; text-align: right; }
+  .col-amount{ width: 120px; text-align: right; }
+  .col-text  { width: 130px; }
+
+  .btn-detail {
+    padding: 4px 10px;
+    font-size: 12px;
+    border-radius: 6px;
+    border: 1px solid #e0e6ed;
+    background: #fff;
+    color: #1976d2;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  .btn-detail:hover { background: #2196f3; color: #fff; border-color: #2196f3; }
+
+  /* Drawer */
+  .overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.45);
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 0.28s ease, visibility 0.28s ease;
+    z-index: 99;
+  }
+  .overlay.show { opacity: 1; visibility: visible; }
+  .drawer {
+    position: fixed;
+    top: 0;
+    right: 0;
+    width: 480px;
+    max-width: 70vw;
+    height: 100vh;
+    background: #fff;
+    box-shadow: -8px 0 24px rgba(0,0,0,0.12);
+    transform: translateX(100%);
+    transition: transform 0.28s ease;
+    z-index: 100;
+    display: flex;
+    flex-direction: column;
+  }
+  .drawer.open { transform: translateX(0); }
+  .drawer-header {
+    padding: 16px 20px;
+    border-bottom: 1px solid #eef2f7;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: #fafbfc;
+  }
+  .drawer-title { font-size: 16px; font-weight: 600; color: #334155; }
+  .drawer-close {
+    border: 0;
+    background: transparent;
+    font-size: 22px;
+    color: #64748b;
+    cursor: pointer;
+    line-height: 1;
+    padding: 0 6px;
+    border-radius: 6px;
+  }
+  .drawer-close:hover { background: #e8f4fd; color: #1976d2; }
+  .drawer-body {
+    flex: 1;
+    overflow-y: auto;
+    padding: 20px;
+  }
+  .form-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr 1fr;
+    gap: 14px 16px;
+  }
+  .form-field { display: flex; flex-direction: column; gap: 4px; grid-column: span 1; }
+  .form-field.full { grid-column: 1 / -1; }
+  .form-field label { font-size: 12px; color: #64748b; }
+  .form-field input,
+  .form-field textarea {
+    border: 1px solid #e0e6ed;
+    border-radius: 6px;
+    padding: 6px 10px;
+    font-size: 13px;
+    color: #334155;
+    font-family: inherit;
+    background: #fff;
+    outline: none;
+    transition: border-color 0.15s;
+  }
+  .form-field input:focus,
+  .form-field textarea:focus { border-color: #2196f3; }
+  .form-field textarea { resize: vertical; min-height: 64px; }
+
+  .drawer-footer {
+    padding: 12px 20px;
+    border-top: 1px solid #eef2f7;
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    background: #fafbfc;
+  }
+
+  /* 工具文字 */
+  .muted { color: #64748b; }
+  .tiny { font-size: 12px; }
+</style>
+</head>
+<body>
+  <!-- 侧边栏 -->
+  <aside class="sidebar" id="sidebar">
+    <div class="sidebar-title">智能下单</div>
+    <ul class="menu">
+      <li class="menu-item" data-nav="new">新建订单</li>
+      <li class="menu-item active" data-nav="pending">待处理订单</li>
+      <li class="menu-item menu-sub active" data-nav="pending-sub"> &boxur; 新建订单</li>
+      <li class="menu-item" data-nav="history">历史订单</li>
+    </ul>
+    <div class="sidebar-footer">&square; 设置</div>
+    <div class="sidebar-resizer" id="sidebarResizer"></div>
+  </aside>
+
+  <!-- 主区域 -->
+  <main class="main">
+    <!-- 顶部 -->
+    <header class="topbar">
+      <div class="page-title">待处理订单</div>
+      <div class="topbar-actions">
+        <button class="btn btn-danger">作废</button>
+        <button class="btn">暂存</button>
+        <button class="btn btn-primary">提交</button>
+      </div>
+    </header>
+
+    <!-- 内容 -->
+    <section class="content">
+      <div class="top-row">
+        <!-- row-line：默认水平排列 = 图片+订单信息 同一行；
+             放大态列布局 = 图片在上，订单信息在左下，商品信息在右侧独立列 -->
+        <div class="row-line">
+          <!-- 图片卡片 -->
+          <div class="card image-card">
+            <div class="card-header">
+              <div class="card-title">订单图片</div>
+              <button class="expand-btn" id="expandBtn">&#9632; 放大</button>
+            </div>
+            <div class="card-body">
+              <div class="image-wrap">
+                <svg viewBox="0 0 800 500" preserveAspectRatio="xMidYMid meet" xmlns="http://www.w3.org/2000/svg">
+                  <defs>
+                    <linearGradient id="g1" x1="0" y1="0" x2="1" y2="1">
+                      <stop offset="0%" stop-color="#e3f2fd"/>
+                      <stop offset="100%" stop-color="#2196f3"/>
+                    </linearGradient>
+                  </defs>
+                  <rect width="800" height="500" fill="url(#g1)"/>
+                  <rect x="180" y="140" width="440" height="220" rx="16" fill="#ffffff" opacity="0.9"/>
+                  <rect x="210" y="170" width="380" height="14" rx="4" fill="#eaf4fe"/>
+                  <rect x="210" y="198" width="280" height="10" rx="4" fill="#e8f4fd"/>
+                  <rect x="210" y="220" width="340" height="10" rx="4" fill="#e8f4fd"/>
+                  <rect x="210" y="260" width="160" height="60" rx="8" fill="#2196f3" opacity="0.9"/>
+                  <text x="400" y="300" text-anchor="middle" fill="#ffffff" font-size="18" font-family="PingFang SC, sans-serif">订单图片预览</text>
+                </svg>
+              </div>
+              <div class="image-info" id="imageInfo">默认视图 · 点击右上角放大查看大图</div>
+            </div>
+          </div>
+
+          <!-- 订单信息卡片 -->
+          <div class="card order-card">
+            <div class="card-header">
+              <div class="card-title">订单信息</div>
+            </div>
+            <div class="card-body">
+              <div class="order-grid">
+                <div class="order-field">
+                  <span class="order-label">客户名称</span>
+                  <span class="order-value">上海华信贸易有限公司</span>
+                </div>
+                <div class="order-field">
+                  <span class="order-label">交货日期</span>
+                  <span class="order-value">2026-07-15</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 商品信息卡片：默认独占一行，放大态在右侧与 row-line 并排 -->
+        <div class="card product-card" id="productCard">
+          <div class="product-resizer" id="productResizer"></div>
+          <div class="card-header">
+            <div class="card-title">商品信息</div>
+            <div class="product-actions">
+              <button class="btn">+ 新增</button>
+              <button class="btn">批量删除</button>
+              <button class="btn">重置</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="products" id="productsTable">
+              <colgroup>
+                <col style="width:44px">
+                <col style="width:60px">
+                <col style="width:120px">
+                <col style="width:220px">
+                <col style="width:100px">
+                <col style="width:100px">
+                <col style="width:120px">
+                <col style="width:130px">
+                <col style="width:130px">
+                <col style="width:110px">
+                <col style="width:110px">
+                <col style="width:110px">
+                <col style="width:110px">
+                <col style="width:130px">
+                <col style="width:130px">
+                <col style="width:110px">
+                <col style="width:130px">
+                <col style="width:140px">
+                <col style="width:130px">
+                <col style="width:220px">
+                <col style="width:110px">
+                <col style="width:90px">
+              </colgroup>
+              <thead>
+                <tr>
+                  <th><input type="checkbox" class="chk" id="chkAll" /></th>
+                  <th class="col-index">序号</th>
+                  <th class="col-code">商品编码</th>
+                  <th class="col-spec">客户规格型号</th>
+                  <th class="col-num">销售数量</th>
+                  <th class="col-num">销售单价</th>
+                  <th class="col-amount">销售金额</th>
+                  <th class="col-text">交货期</th>
+                  <th class="col-text">客户货号</th>
+                  <th class="col-text">功率</th>
+                  <th class="col-text">材质</th>
+                  <th class="col-text">幅宽</th>
+                  <th class="col-text">数量</th>
+                  <th class="col-text">合同号</th>
+                  <th class="col-text">结算币种</th>
+                  <th class="col-text">汇率</th>
+                  <th class="col-text">单价条款</th>
+                  <th class="col-text">付款方式</th>
+                  <th class="col-text">包装方式</th>
+                  <th class="col-spec">备注</th>
+                  <th class="col-text">业务员</th>
+                  <th class="sticky-col">操作</th>
+                </tr>
+              </thead>
+              <tbody id="productsBody">
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Drawer -->
+  <div class="overlay" id="overlay"></div>
+  <aside class="drawer" id="drawer">
+    <div class="drawer-header">
+      <div class="drawer-title" id="drawerTitle">商品详情</div>
+      <button class="drawer-close" id="drawerClose">&times;</button>
+    </div>
+    <div class="drawer-body">
+      <div class="form-grid" id="drawerForm"></div>
+    </div>
+    <div class="drawer-footer">
+      <button class="btn" id="drawerCancel">取消</button>
+      <button class="btn btn-primary" id="drawerSave">保存</button>
+    </div>
+  </aside>
+
+<script>
+  // 数据
+  const products = [
+    {
+      index: 1,
+      code: "SP-20260001",
+      spec: "尺寸:57*10*7.5(单拼)",
+      qty: 2985,
+      price: 0,
+      amount: 0,
+      deliveryDate: "2026-07-15",
+      customerNo: "HX-2026-001",
+      power: "120W",
+      material: "铝合金",
+      width: "1.2m",
+      num: 2985,
+      contract: "HT20260601",
+      currency: "CNY",
+      rate: "1.0000",
+      term: "FOB",
+      payment: "月结30天",
+      packing: "标准纸箱",
+      remark: "样品已确认,按规格生产",
+      sales: "张三"
+    },
+    {
+      index: 2,
+      code: "SP-20260002",
+      spec: "尺寸:60*12*8.0(双拼)",
+      qty: 1520,
+      price: 0,
+      amount: 0,
+      deliveryDate: "2026-07-20",
+      customerNo: "HX-2026-002",
+      power: "150W",
+      material: "不锈钢",
+      width: "1.5m",
+      num: 1520,
+      contract: "HT20260602",
+      currency: "USD",
+      rate: "7.2000",
+      term: "CIF",
+      payment: "T/T",
+      packing: "木质托盘",
+      remark: "需附出厂检验报告",
+      sales: "李四"
+    }
+  ];
+
+  const fieldDefs = [
+    { key: "code", label: "商品编码" },
+    { key: "spec", label: "客户规格型号", full: false },
+    { key: "qty", label: "销售数量" },
+    { key: "price", label: "销售单价" },
+    { key: "amount", label: "销售金额" },
+    { key: "deliveryDate", label: "交货期" },
+    { key: "customerNo", label: "客户货号" },
+    { key: "power", label: "功率" },
+    { key: "material", label: "材质" },
+    { key: "width", label: "幅宽" },
+    { key: "num", label: "数量" },
+    { key: "contract", label: "合同号" },
+    { key: "currency", label: "结算币种" },
+    { key: "rate", label: "汇率" },
+    { key: "term", label: "单价条款" },
+    { key: "payment", label: "付款方式" },
+    { key: "packing", label: "包装方式" },
+    { key: "sales", label: "业务员" }
+  ];
+  const textareaField = { key: "remark", label: "备注", full: true };
+
+  // 渲染表格
+  function renderTable() {
+    const tbody = document.getElementById("productsBody");
+    const rowsHtml = products.map((p, i) => `
+      <tr>
+        <td><input type="checkbox" class="chk" /></td>
+        <td>${p.index}</td>
+        <td>${p.code}</td>
+        <td title="${p.spec}">${p.spec}</td>
+        <td style="text-align:right">${p.qty.toLocaleString()}</td>
+        <td style="text-align:right">${p.price.toFixed(2)}</td>
+        <td style="text-align:right">${p.amount.toFixed(2)}</td>
+        <td>${p.deliveryDate}</td>
+        <td>${p.customerNo}</td>
+        <td>${p.power}</td>
+        <td>${p.material}</td>
+        <td>${p.width}</td>
+        <td>${p.num}</td>
+        <td>${p.contract}</td>
+        <td>${p.currency}</td>
+        <td>${p.rate}</td>
+        <td>${p.term}</td>
+        <td>${p.payment}</td>
+        <td>${p.packing}</td>
+        <td title="${p.remark}">${p.remark}</td>
+        <td>${p.sales}</td>
+        <td class="sticky-col"><button class="btn-detail" data-row-index="${i}">详情</button></td>
+      </tr>
+    `).join("");
+    tbody.innerHTML = rowsHtml;
+
+    tbody.querySelectorAll(".btn-detail").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const idx = Number(btn.getAttribute("data-row-index"));
+        openDrawer(idx);
+      });
+    });
+  }
+
+  // 放大/还原
+  const expandBtn = document.getElementById("expandBtn");
+  const imageInfo = document.getElementById("imageInfo");
+  expandBtn.addEventListener("click", () => {
+    const expanded = document.body.classList.toggle("image-expanded");
+    expandBtn.textContent = expanded ? "\u25A1 缩小" : "\u25A2 放大";
+    imageInfo.textContent = expanded
+      ? "放大视图 · 更宽敞的预览区域"
+      : "默认视图 · 点击右上角放大查看大图";
+  });
+
+  // 全选
+  document.getElementById("chkAll").addEventListener("change", (e) => {
+    document.querySelectorAll("#productsBody .chk").forEach(c => c.checked = e.target.checked);
+  });
+
+  // Drawer
+  const overlay = document.getElementById("overlay");
+  const drawer = document.getElementById("drawer");
+  const drawerTitle = document.getElementById("drawerTitle");
+  const drawerForm = document.getElementById("drawerForm");
+  const drawerClose = document.getElementById("drawerClose");
+  const drawerCancel = document.getElementById("drawerCancel");
+  const drawerSave = document.getElementById("drawerSave");
+
+  function buildDrawerForm(data) {
+    const inputHtml = fieldDefs.map(f => `
+      <div class="form-field">
+        <label>${f.label}</label>
+        <input type="text" data-key="${f.key}" value="${data[f.key] ?? ""}" />
+      </div>
+    `).join("");
+    const taHtml = `
+      <div class="form-field full">
+        <label>${textareaField.label}</label>
+        <textarea data-key="${textareaField.key}" rows="3">${data[textareaField.key] ?? ""}</textarea>
+      </div>
+    `;
+    drawerForm.innerHTML = inputHtml + taHtml;
+  }
+
+  function openDrawer(idx) {
+    const data = products[idx];
+    drawerTitle.textContent = `商品详情 - 第 ${idx + 1} 行`;
+    buildDrawerForm(data);
+    drawer.classList.add("open");
+    overlay.classList.add("show");
+  }
+  function closeDrawer() {
+    drawer.classList.remove("open");
+    overlay.classList.remove("show");
+  }
+  drawerClose.addEventListener("click", closeDrawer);
+  drawerCancel.addEventListener("click", closeDrawer);
+  overlay.addEventListener("click", closeDrawer);
+  drawerSave.addEventListener("click", () => {
+    const values = {};
+    drawerForm.querySelectorAll("[data-key]").forEach(el => {
+      values[el.getAttribute("data-key")] = el.value;
+    });
+    console.log("已保存:", values);
+    closeDrawer();
+    setTimeout(() => alert("已保存"), 50);
+  });
+
+  // ===== 侧边栏宽度拖拽 =====
+  (function() {
+    const sidebar = document.getElementById("sidebar");
+    const resizer = document.getElementById("sidebarResizer");
+    let startX, startW;
+    function onDown(e) {
+      e.preventDefault();
+      startX = e.clientX;
+      startW = sidebar.offsetWidth;
+      resizer.classList.add("active");
+      document.body.style.userSelect = "none";
+      document.body.style.cursor = "col-resize";
+      document.addEventListener("mousemove", onMove);
+      document.addEventListener("mouseup", onUp);
+    }
+    function onMove(e) {
+      const dx = e.clientX - startX;
+      const newW = Math.max(140, Math.min(400, startW + dx));
+      sidebar.style.width = newW + "px";
+      sidebar.style.flex = "0 0 " + newW + "px";
+    }
+    function onUp() {
+      resizer.classList.remove("active");
+      document.body.style.userSelect = "";
+      document.body.style.cursor = "";
+      document.removeEventListener("mousemove", onMove);
+      document.removeEventListener("mouseup", onUp);
+    }
+    resizer.addEventListener("mousedown", onDown);
+  })();
+
+  // ===== 商品信息高度拖拽 =====
+  (function() {
+    const card = document.getElementById("productCard");
+    const resizer = document.getElementById("productResizer");
+    let startY, startH;
+    function onDown(e) {
+      e.preventDefault();
+      startY = e.clientY;
+      startH = card.offsetHeight;
+      resizer.classList.add("active");
+      document.body.style.userSelect = "none";
+      document.body.style.cursor = "row-resize";
+      document.addEventListener("mousemove", onMove);
+      document.addEventListener("mouseup", onUp);
+    }
+    function onMove(e) {
+      const dy = e.clientY - startY;
+      const newH = Math.max(200, startH + dy);
+      card.style.minHeight = newH + "px";
+      card.style.flex = "0 0 " + newH + "px";
+    }
+    function onUp() {
+      resizer.classList.remove("active");
+      document.body.style.userSelect = "";
+      document.body.style.cursor = "";
+      document.removeEventListener("mousemove", onMove);
+      document.removeEventListener("mouseup", onUp);
+    }
+    resizer.addEventListener("mousedown", onDown);
+  })();
+
+  // 初始化
+  renderTable();
+</script>
+</body>
+</html>
